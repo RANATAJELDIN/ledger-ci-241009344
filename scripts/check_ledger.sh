@@ -4,31 +4,29 @@ failures=0
 
 fail() {
     echo "FAIL: $1"
-    ((failures++))
+    failures=$((failures + 1))
 }
 
 pass() {
     echo "PASS: $1"
 }
 
-# Phase 1: Check project structure
+# Phase 1: Check structure
 check_structure() {
-    echo "Phase 1: Checking project structure..."
+    echo "Phase 1: Checking structure..."
 
-    local required_dirs=("batches" "scripts" "tests/sample_batches")
-
-    for dir in "${required_dirs[@]}"; do
+    for dir in batches scripts tests/sample_batches; do
         if [[ -d "$dir" ]]; then
-            pass "Directory $dir exists"
+            pass "$dir exists"
         else
-            fail "Directory $dir is missing"
+            fail "$dir is missing"
         fi
     done
 
-    if [[ -f "tests/expected_output.txt" ]]; then
-        pass "Expected output file exists"
+    if [[ -f tests/expected_output.txt ]]; then
+        pass "Expected output exists"
     else
-        fail "Expected output file is missing"
+        fail "Expected output is missing"
     fi
 }
 
@@ -36,9 +34,9 @@ check_structure() {
 check_scripts() {
     echo "Phase 2: Checking scripts..."
 
-    local found=0
     local script
     local first_line
+    local found=0
 
     for script in scripts/*.sh; do
         [[ -f "$script" ]] || continue
@@ -47,9 +45,9 @@ check_scripts() {
         first_line=$(head -n 1 "$script")
 
         if [[ "$first_line" == "#!/usr/bin/env bash" || "$first_line" == "#!/bin/bash" ]]; then
-            pass "$script has a valid shebang"
+            pass "$script has valid shebang"
         else
-            fail "$script has an invalid shebang"
+            fail "$script has invalid shebang"
         fi
 
         if [[ -x "$script" ]]; then
@@ -66,30 +64,28 @@ check_scripts() {
     done
 
     if (( found == 0 )); then
-        fail "No shell scripts found"
+        fail "No scripts found"
     fi
 }
 
-# Phase 3: Scan for secrets
+# Phase 3: Check secrets
 check_secrets() {
-    echo "Phase 3: Scanning for secrets..."
+    echo "Phase 3: Checking secrets..."
 
     if grep -rnE --exclude="check_ledger.sh" \
         'CARD_NUMBER=|CVV=|SECRET_KEY=' batches/ scripts/; then
-        fail "Potential secret detected"
+        fail "Secret detected"
     else
         pass "No secrets detected"
     fi
 }
 
-# Phase 4: Validate CSV batches
+# Phase 4: Check CSV files
 check_batches() {
-    echo "Phase 4: Validating CSV batches..."
+    echo "Phase 4: Checking CSV files..."
 
+    local file row tx_id category status amount extra
     local found=0
-    local file
-    local tx_id category status amount extra
-    local row=0
 
     for file in batches/*.csv; do
         [[ -f "$file" ]] || continue
@@ -100,37 +96,29 @@ check_batches() {
             continue
         fi
 
-        pass "$file is not empty"
         row=0
 
         while IFS=, read -r tx_id category status amount extra || [[ -n "$tx_id$category$status$amount$extra" ]]; do
-            ((row++))
+            row=$((row + 1))
 
             if [[ -z "$tx_id" || -z "$category" || -n "$extra" ]]; then
-                fail "Invalid columns in $file at row $row"
-                continue
+                fail "Invalid columns in $file row $row"
+            elif [[ ! "$status" =~ ^(APPROVED|DECLINED|FLAGGED)$ ]]; then
+                fail "Invalid status in $file row $row"
+            elif [[ ! "$amount" =~ ^[0-9]+$ ]]; then
+                fail "Invalid amount in $file row $row"
+            else
+                pass "$file row $row is valid"
             fi
-
-            if [[ ! "$status" =~ ^(APPROVED|DECLINED|FLAGGED)$ ]]; then
-                fail "Invalid status in $file at row $row"
-                continue
-            fi
-
-            if [[ ! "$amount" =~ ^[0-9]+$ ]]; then
-                fail "Invalid amount in $file at row $row"
-                continue
-            fi
-
-            pass "$file row $row is valid"
         done < "$file"
     done
 
     if (( found == 0 )); then
-        fail "No CSV batch files found"
+        fail "No CSV files found"
     fi
 }
 
-# Phase 5: Run functional test
+# Phase 5: Functional test
 check_functional_test() {
     echo "Phase 5: Running functional test..."
 
@@ -141,14 +129,12 @@ check_functional_test() {
     fi
 }
 
-# Run all five phases
 check_structure
 check_scripts
 check_secrets
 check_batches
 check_functional_test
 
-# Final result
 if (( failures == 0 )); then
     echo "RESULT: ALL CHECKS PASSED!"
     exit 0
@@ -156,3 +142,4 @@ else
     echo "RESULT: $failures CHECK(S) FAILED!" >&2
     exit 1
 fi
+
